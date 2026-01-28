@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PhonePe Clone - Backend Learning</title>
+    <style>
+        body { font-family: sans-serif; margin: 0; background-color: #f0f2f5; color: #333; }
+        
+        /* Header */
+        header { background-color: #5f259f; color: white; padding: 15px; display: flex; justify-content: space-between; align-items: center; }
+        header h1 { margin: 0; font-size: 1.2rem; }
+        
+        /* Layout */
+        .container { max-width: 600px; margin: 20px auto; padding: 0 15px; }
+        
+        /* Cards */
+        .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .card h2 { margin-top: 0; color: #5f259f; border-bottom: 1px solid #eee; padding-bottom: 10px; }
+        
+        /* Forms */
+        input { width: 100%; padding: 10px; margin: 8px 0; box-sizing: border-box; border: 1px solid #ddd; border-radius: 5px; }
+        button { background-color: #5f259f; color: white; padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer; width: 100%; font-size: 1rem; }
+        button:hover { background-color: #4a1d7c; }
+        button.secondary { background-color: #666; margin-top: 10px; }
+        
+        /* History List */
+        .history-item { border-bottom: 1px solid #eee; padding: 10px 0; display: flex; justify-content: space-between; }
+        .history-item:last-child { border-bottom: none; }
+        .status-success { color: green; font-weight: bold; }
+        .status-pending { color: orange; font-weight: bold; }
+        .status-rejected { color: red; font-weight: bold; }
+
+        /* Utility */
+        .hidden { display: none; }
+        .balance-display { font-size: 2rem; font-weight: bold; text-align: center; color: #5f259f; }
+        .nav-tabs { display: flex; gap: 10px; margin-bottom: 15px; }
+        .nav-btn { flex: 1; background: #ddd; color: #333; }
+        .nav-btn.active { background: #5f259f; color: white; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>My Wallet App</h1>
+    <div id="userInfo">Guest</div>
+</header>
+
+<div class="container">
+
+    <!-- === LOGIN / SIGNUP SECTION === -->
+    <div id="authSection" class="card">
+        <h2 id="authTitle">Login</h2>
+        <form id="authForm">
+            <input type="text" id="username" placeholder="Username" required>
+            <input type="email" id="email" placeholder="Email" required>
+            <input type="tel" id="phone" placeholder="Phone Number" class="hidden"> <!-- Only for signup -->
+            <input type="password" id="password" placeholder="Password" required>
+            <button type="submit" id="authBtn">Login</button>
+        </form>
+        <button class="secondary" onclick="toggleAuthMode()">Switch to Signup / Login</button>
+    </div>
+
+    <!-- === MAIN APP SECTION === -->
+    <div id="appSection" class="hidden">
+        
+        <!-- Balance Card -->
+        <div class="card">
+            <div class="balance-display">₹<span id="balanceAmount">0</span></div>
+            <button onclick="loadWallet()">Refresh Balance</button>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <div class="nav-tabs">
+            <button class="nav-btn active" onclick="showTab('transfer')">Transfer</button>
+            <button class="nav-btn" onclick="showTab('addMoney')">Add Money</button>
+            <button class="nav-btn" onclick="showTab('request')">Request</button>
+            <button class="nav-btn" onclick="showTab('history')">History</button>
+        </div>
+
+        <!-- Transfer Tab -->
+        <div id="transferTab" class="card">
+            <h2>Send Money</h2>
+            <form onsubmit="handleTransfer(event)">
+                <input type="text" id="transferTo" placeholder="Receiver User ID" required>
+                <input type="number" id="transferAmount" placeholder="Amount" required>
+                <button type="submit">Send</button>
+            </form>
+        </div>
+
+        <!-- Add Money Tab -->
+        <div id="addMoneyTab" class="card hidden">
+            <h2>Add Money</h2>
+            <form onsubmit="handleAddMoney(event)">
+                <input type="number" id="addAmount" placeholder="Amount" required>
+                <button type="submit">Add to Wallet</button>
+            </form>
+        </div>
+
+        <!-- Request Tab -->
+        <div id="requestTab" class="card hidden">
+            <h2>Request Money</h2>
+            <form onsubmit="handleRequest(event)">
+                <input type="text" id="requestFrom" placeholder="Request from User ID" required>
+                <input type="number" id="requestAmount" placeholder="Amount" required>
+                <button type="submit">Request</button>
+            </form>
+        </div>
+
+        <!-- History Tab -->
+        <div id="historyTab" class="card hidden">
+            <h2>Transaction History</h2>
+            <div id="historyList">Loading...</div>
+        </div>
+
+    </div>
+
+</div>
+
+<script>
+    // === GLOBAL STATE ===
+    let currentUserId = localStorage.getItem('userId'); // Persist login across refreshes
+    const API_URL = 'http://localhost:5000/api';
+
+    // === AUTH LOGIC ===
+    const authSection = document.getElementById('authSection');
+    const appSection = document.getElementById('appSection');
+    const authTitle = document.getElementById('authTitle');
+    const authBtn = document.getElementById('authBtn');
+    const phoneInput = document.getElementById('phone');
+    let isSignup = false;
+
+    // Check if already logged in
+    if (currentUserId) {
+        showApp();
+    }
+
+    function toggleAuthMode() {
+        isSignup = !isSignup;
+        if (isSignup) {
+            authTitle.innerText = "Signup";
+            authBtn.innerText = "Signup";
+            phoneInput.classList.remove('hidden');
+        } else {
+            authTitle.innerText = "Login";
+            authBtn.innerText = "Login";
+            phoneInput.classList.add('hidden');
+        }
+    }
+
+    document.getElementById('authForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const endpoint = isSignup ? '/user/signup' : '/user/login';
+        const body = {
+            username: document.getElementById('username').value,
+            email: document.getElementById('email').value,
+            password: document.getElementById('password').value
+        };
+
+        if (isSignup) body.phone = document.getElementById('phone').value;
+
+        try {
+            const res = await fetch(API_URL + endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const data = await res.json();
+            
+            if (res.ok) {
+                // Store the ID returned by backend
+                currentUserId = data.userId || data._id; 
+                localStorage.setItem('userId', currentUserId);
+                showApp();
+            } else {
+                alert(data.message);
+            }
+        } catch (err) { console.error(err); alert('Error connecting to server'); }
+    });
+
+    function showApp() {
+        authSection.classList.add('hidden');
+        appSection.classList.remove('hidden');
+        document.getElementById('userInfo').innerText = `User ID: ${currentUserId}`;
+        loadWallet();
+    }
+
+    // === API HELPER ===
+    // This function automatically adds the security header 'x-user-id'
+    async function apiCall(endpoint, method = 'GET', body = null) {
+        const headers = { 
+            'Content-Type': 'application/json',
+            'x-user-id': currentUserId 
+        };
+        const config = { method, headers };
+        if (body) config.body = JSON.stringify(body);
+
+        const res = await fetch(API_URL + endpoint, config);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message);
+        return data;
+    }
+
+    // === WALLET LOGIC ===
+    async function loadWallet() {
+        try {
+            const wallet = await apiCall('/wallet');
+            document.getElementById('balanceAmount').innerText = wallet.balance;
+        } catch (err) { console.error(err); }
+    }
+
+    async function handleAddMoney(e) {
+        e.preventDefault();
+        const amount = parseFloat(document.getElementById('addAmount').value);
+        try {
+            await apiCall('/wallet/add', 'POST', { amount });
+            alert('Money Added!');
+            loadWallet();
+        } catch (err) { alert(err.message); }
+    }
+
+    // === TRANSFER LOGIC ===
+    async function handleTransfer(e) {
+        e.preventDefault();
+        const receiverId = document.getElementById('transferTo').value;
+        const amount = parseFloat(document.getElementById('transferAmount').value);
+        
+        try {
+            await apiCall('/transactions/transfer', 'POST', { receiverId, amount });
+            alert('Transfer Successful!');
+            loadWallet();
+            loadHistory(); // Refresh history if visible
+        } catch (err) { alert(err.message); }
+    }
+
+    // === REQUEST LOGIC ===
+    async function handleRequest(e) {
+        e.preventDefault();
+        const receiverId = document.getElementById('requestFrom').value; // In backend logic: "Sender" asks "Receiver"
+        const amount = parseFloat(document.getElementById('requestAmount').value);
+        
+        try {
+            await apiCall('/transactions/request', 'POST', { receiverId, amount });
+            alert('Request Sent!');
+        } catch (err) { alert(err.message); }
+    }
+
+    // === HISTORY LOGIC ===
+    async function loadHistory() {
+        try {
+            const transactions = await apiCall('/transactions/');
+            const list = document.getElementById('historyList');
+            list.innerHTML = '';
+            
+            if(transactions.length === 0) list.innerHTML = 'No transactions yet.';
+
+            transactions.forEach(t => {
+                const isSent = t.senderId._id === currentUserId;
+                const statusClass = t.status === 'SUCCESS' ? 'status-success' : (t.status === 'REQUEST_PENDING' ? 'status-pending' : 'status-rejected');
+                
+                // Construct a nice string for other user
+                const otherUser = isSent ? `To: ${t.receiverId.username}` : `From: ${t.senderId.username}`;
+                
+                // If it's a request, swap logic for display clarity
+                let type = isSent ? 'Sent' : 'Received';
+                if (t.status === 'REQUEST_PENDING') type = t.senderId._id === currentUserId ? 'Request Sent' : 'Request Received';
+
+                const html = `
+                    <div class="history-item">
+                        <div>
+                            <div>${type} ${otherUser}</div>
+                            <small>${new Date(t.createdAt).toLocaleString()}</small>
+                        </div>
+                        <div style="text-align:right">
+                            <div>₹${t.amount}</div>
+                            <span class="${statusClass}">${t.status}</span>
+                            ${t.status === 'REQUEST_PENDING' && t.receiverId._id === currentUserId ? 
+                                `<br><button onclick="acceptRequest('${t._id}')" style="font-size:0.7rem; padding:2px 5px; margin-top:5px;">Accept</button>` 
+                                : ''}
+                        </div>
+                    </div>
+                `;
+                list.innerHTML += html;
+            });
+        } catch (err) { console.error(err); }
+    }
+
+    async function acceptRequest(tId) {
+        try {
+            await apiCall(`/transactions/accept/${tId}`, 'POST');
+            alert('Request Accepted!');
+            loadWallet();
+            loadHistory();
+        } catch (err) { alert(err.message); }
+    }
+
+    // === UI TABS ===
+    function showTab(tabName) {
+        // Hide all tabs
+        ['transfer', 'addMoney', 'request', 'history'].forEach(t => {
+            document.getElementById(t + 'Tab').classList.add('hidden');
+        });
+        // Show selected
+        document.getElementById(tabName + 'Tab').classList.remove('hidden');
+        
+        // Update button styles
+        const buttons = document.querySelectorAll('.nav-btn');
+        buttons.forEach(b => b.classList.remove('active'));
+        event.target.classList.add('active');
+
+        if (tabName === 'history') loadHistory();
+    }
+
+</script>
+
+</body>
+</html>
